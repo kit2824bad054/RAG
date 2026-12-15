@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Environment variables
+.env
+.env.local
+
+# FastEmbed / HuggingFace local model caches
+.fastembed_cache/
+fastembed_cache/
+
+# Qdrant local storage (if using bind mounts)
+qdrant_storage/
+
+# BEIR SciFact raw downloaded dataset (large)
+data/beir/scifact.zip
+data/beir/scifact/
+
+# Node / React frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Editors & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

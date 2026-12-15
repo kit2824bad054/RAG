@@ -1,0 +1,9 @@
+Machine Learning Basics and Embeddings
+
+Machine learning systems learn patterns from historical data rather than relying solely on hard-coded if-else rules. Broadly, machine learning is divided into supervised learning, unsupervised learning, and reinforcement learning. In supervised learning, a model trains on labeled examples such as spam versus non-spam emails or house features paired with sale prices. Unsupervised learning discovers hidden structure in unlabeled data through clustering or dimensionality reduction.
+
+Modern natural language processing relies heavily on dense vector embeddings. An embedding model converts words, sentences, or paragraphs into fixed-length arrays of floating-point numbers. Texts with similar meanings end up close to each other in this geometric vector space, even when they do not share the exact same keywords. For example, the sentence "how to fix a memory leak in Python" and "debugging high RAM usage in a Python script" have few identical words, yet their dense embeddings point in a very similar direction.
+
+Cosine similarity is one of the most common metrics used to compare dense embeddings. It measures the cosine of the angle between two vectors, producing a score between -1 and 1 (or 0 to 1 for normalized embeddings). Models like BAAI/bge-small-en-v1.5 generate 384-dimensional dense vectors that run quickly on a standard CPU while keeping strong semantic retrieval accuracy.
+
+However, dense embeddings alone can struggle with exact identifiers, rare product codes, error strings like ERR_CONNECTION_REFUSED, or specific acronyms. When a user searches for an exact code or formula name, a purely semantic model might return conceptually related paragraphs instead of the exact match. This weakness is why production retrieval systems pair dense semantic search with lexical keyword scoring such as BM25.

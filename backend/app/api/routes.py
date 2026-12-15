@@ -1,0 +1,353 @@
+"""FastAPI route handlers wrapping the ingestion, hybrid retrieval, and evaluation services."""
+
+import json
+import time
+from typing import Dict, List
+
+from fastapi import APIRouter, File, HTTPException, UploadFile, status
+
+from app.config import settings
+from app.models.schemas import (
+    CompareModeResult,
+    CompareRequest,
+    CompareResponse,
+    DeleteDocumentResponse,
+    DocumentInfo,
+    DocumentsListResponse,
+    HealthResponse,
+    MetricsResponse,
+    SearchFilters,
+    SearchMode,
+    SearchRequest,
+    SearchResponse,
+    SearchResultItem,
+    UploadResponse,
+)
+from app.services.chunker import chunk_bytes
+from app.services.embeddings import embedding_service
+from app.services.qdrant_store import qdrant_store
+from app.services.retrieval import hybrid_search_and_rerank
+
+router = APIRouter()
+
+
+def _to_result_items(
+    raw_results: List[dict],
+    mode: SearchMode,
+) -> List[SearchResultItem]:
+    """Normalize raw service output dictionaries into SearchResultItem models."""
+    items: List[SearchResultItem] = []
+    for row in raw_results:
+        if mode == "rerank":
+            items.append(
+                SearchResultItem(
+                    rank=row["rank_after"],
+                    chunk_id=row["chunk_id"],
+                    document_id=row["document_id"],
+                    file_name=row["file_name"],
+                    page=row["page"],
+                    chunk_number=row["chunk_number"],
+                    token_count=row["token_count"],
+                    text=row["text"],
+                    score=row["rerank_score"],
+                    rrf_score=row["rrf_score"],
+                    rerank_score=row["rerank_score"],
+                    rank_before=row["rank_before"],
+                    rank_after=row["rank_after"],
+                    rank_change=row["rank_change"],
+                )
+            )
+        else:
+            items.append(
+                SearchResultItem(
+                    rank=row["rank"],
+                    chunk_id=row["chunk_id"],
+                    document_id=row["document_id"],
+                    file_name=row["file_name"],
+                    page=row["page"],
+                    chunk_number=row["chunk_number"],
+                    token_count=row["token_count"],
+                    text=row["text"],
+                    score=row["score"],
+                    rrf_score=row["score"] if mode == "hybrid" else None,
+                )
+            )
+    return items
+
+
+def _execute_mode_search(
+    query: str,
+    mode: SearchMode,
+    limit: int,
+    filters: SearchFilters | None,
+) -> CompareModeResult:
+    """Dispatch a single search mode against the existing retrieval pipeline."""
+    file_name = filters.file_name if filters else None
+    document_id = filters.document_id if filters else None
+    page = filters.page if filters else None
+
+    start = time.perf_counter()
+    timings_ms: Dict[str, float] | None = None
+
+    if mode == "dense":
+        raw = qdrant_store.semantic_search(
+            query=query,
+            limit=limit,
+            file_name=file_name,
+            document_id=document_id,
+            page=page,
+        )
+    elif mode == "bm25":
+        raw = qdrant_store.bm25_search(
+            query=query,
+            limit=limit,
+            file_name=file_name,
+            document_id=document_id,
+            page=page,
+        )
+    elif mode == "hybrid":
+        raw = qdrant_store.hybrid_search(
+            query=query,
+            limit=limit,
+            prefetch_limit=settings.PREFETCH_LIMIT,
+            file_name=file_name,
+            document_id=document_id,
+            page=page,
+        )
+    elif mode == "rerank":
+        output = hybrid_search_and_rerank(
+            query=query,
+            top_k=limit,
+            prefetch_limit=settings.PREFETCH_LIMIT,
+            rrf_limit=settings.RRF_LIMIT,
+            file_name=file_name,
+            document_id=document_id,
+            page=page,
+        )
+        raw = output["results"]
+        timings_ms = output["timings_ms"]
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported search mode: {mode}",
+        )
+
+    latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
+    return CompareModeResult(
+        mode=mode,
+        latency_ms=latency_ms,
+        timings_ms=timings_ms,
+        results=_to_result_items(raw, mode),
+    )
+
+
+@router.get("/health", response_model=HealthResponse, tags=["System"])
+def health_check() -> HealthResponse:
+    """Check Qdrant connectivity, collection status, and loaded FastEmbed models."""
+    models_loaded = embedding_service.is_loaded()
+    qdrant_connected = False
+    collection_info: Dict[str, object] = {
+        "collection_name": settings.QDRANT_COLLECTION_NAME,
+        "exists": False,
+        "points_count": 0,
+    }
+
+    try:
+        collection_info = qdrant_store.get_collection_stats()
+        qdrant_connected = True
+    except Exception as exc:
+        collection_info["error"] = str(exc)
+
+    overall_status = "ok" if (qdrant_connected and models_loaded) else "degraded"
+    return HealthResponse(
+        status=overall_status,
+        qdrant_connected=qdrant_connected,
+        models_loaded=models_loaded,
+        collection=collection_info,
+        models={
+            "dense": settings.DENSE_MODEL_NAME,
+            "sparse": settings.SPARSE_MODEL_NAME,
+            "reranker": settings.RERANKER_MODEL_NAME,
+        },
+    )
+
+
+@router.post("/upload", response_model=UploadResponse, tags=["Ingestion"])
+async def upload_document(file: UploadFile = File(...)) -> UploadResponse:
+    """Upload a PDF, TXT, or MD file, chunk it, and index both dense & BM25 vectors."""
+    if not file.filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file must have a valid filename.",
+        )
+
+    content = await file.read()
+    try:
+        chunks = chunk_bytes(file.filename, content)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    if not chunks:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No chunks were produced from '{file.filename}'.",
+        )
+
+    try:
+        indexed_count = qdrant_store.index_chunks(chunks)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Failed to index chunks in Qdrant: {exc}",
+        ) from exc
+
+    pages = {chunk.page for chunk in chunks}
+    total_tokens = sum(chunk.token_count for chunk in chunks)
+    first = chunks[0]
+
+    return UploadResponse(
+        document_id=first.document_id,
+        file_name=first.file_name,
+        chunks_indexed=indexed_count,
+        page_count=len(pages),
+        total_tokens=total_tokens,
+        message=f"Indexed '{first.file_name}' ({indexed_count} chunks) successfully.",
+    )
+
+
+@router.post("/search", response_model=SearchResponse, tags=["Retrieval"])
+def search_documents(payload: SearchRequest) -> SearchResponse:
+    """Search indexed documents using dense, bm25, hybrid (RRF), or rerank mode."""
+    try:
+        mode_result = _execute_mode_search(
+            query=payload.query,
+            mode=payload.mode,
+            limit=payload.limit,
+            filters=payload.filters,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Search failed: {exc}",
+        ) from exc
+
+    return SearchResponse(
+        query=payload.query,
+        mode=payload.mode,
+        limit=payload.limit,
+        latency_ms=mode_result.latency_ms,
+        timings_ms=mode_result.timings_ms,
+        results=mode_result.results,
+    )
+
+
+@router.post("/compare", response_model=CompareResponse, tags=["Retrieval"])
+def compare_search_modes(payload: CompareRequest) -> CompareResponse:
+    """Run all 4 retrieval modes side by side and report per-mode latency."""
+    modes: tuple[SearchMode, ...] = ("dense", "bm25", "hybrid", "rerank")
+    comparisons: Dict[SearchMode, CompareModeResult] = {}
+
+    total_start = time.perf_counter()
+    try:
+        for mode in modes:
+            comparisons[mode] = _execute_mode_search(
+                query=payload.query,
+                mode=mode,
+                limit=payload.limit,
+                filters=payload.filters,
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Comparison search failed: {exc}",
+        ) from exc
+
+    total_latency_ms = round((time.perf_counter() - total_start) * 1000.0, 2)
+    return CompareResponse(
+        query=payload.query,
+        limit=payload.limit,
+        total_latency_ms=total_latency_ms,
+        comparisons=comparisons,
+    )
+
+
+@router.get("/documents", response_model=DocumentsListResponse, tags=["Documents"])
+def get_documents() -> DocumentsListResponse:
+    """List all indexed documents and their chunk/page counts from Qdrant."""
+    try:
+        raw_docs = qdrant_store.list_documents()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Could not fetch documents from Qdrant: {exc}",
+        ) from exc
+
+    docs = [DocumentInfo(**doc) for doc in raw_docs]
+    total_chunks = sum(doc.chunk_count for doc in docs)
+    return DocumentsListResponse(
+        collection_name=settings.QDRANT_COLLECTION_NAME,
+        total_documents=len(docs),
+        total_chunks=total_chunks,
+        documents=docs,
+    )
+
+
+@router.delete(
+    "/documents/{document_id}",
+    response_model=DeleteDocumentResponse,
+    tags=["Documents"],
+)
+def delete_document(document_id: str) -> DeleteDocumentResponse:
+    """Delete all chunks belonging to a given document_id from Qdrant."""
+    try:
+        deleted = qdrant_store.delete_document(document_id)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Could not delete document from Qdrant: {exc}",
+        ) from exc
+
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document '{document_id}' was not found.",
+        )
+
+    return DeleteDocumentResponse(
+        document_id=document_id,
+        deleted=True,
+        message=f"Deleted document '{document_id}' and all its chunks.",
+    )
+
+
+@router.get("/metrics", response_model=MetricsResponse, tags=["Evaluation"])
+def get_evaluation_metrics() -> MetricsResponse:
+    """Return the saved BEIR SciFact evaluation report from Phase 7."""
+    report_path = settings.DATA_DIR / "beir" / "scifact_results.json"
+    if not report_path.exists():
+        return MetricsResponse(
+            available=False,
+            message="No Phase 7 evaluation report found yet. Run 'python evaluate_scifact.py' first.",
+            report=None,
+        )
+
+    try:
+        data = json.loads(report_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to read evaluation metrics file: {exc}",
+        ) from exc
+
+    return MetricsResponse(
+        available=True,
+        message="Loaded saved BEIR SciFact evaluation results.",
+        report=data,
+    )

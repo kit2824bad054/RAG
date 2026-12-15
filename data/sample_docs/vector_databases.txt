@@ -1,0 +1,9 @@
+Vector Databases and Qdrant Architecture
+
+A vector database is purpose-built to store, index, and query high-dimensional vectors alongside structured JSON metadata called payloads. Unlike traditional relational databases that excel at exact SQL filters and joins, vector databases use Approximate Nearest Neighbor (ANN) algorithms to find the closest vectors among millions of records in milliseconds.
+
+Qdrant is an open-source vector search engine written in Rust. It uses the Hierarchical Navigable Small World (HNSW) graph algorithm for fast dense vector indexing. Inside Qdrant, records are stored as "points". Each point contains a unique ID, one or more named vectors, and an optional payload dictionary holding fields such as document_id, source_filename, chunk_index, and raw text.
+
+One of Qdrant's most powerful features is multi-vector support within a single collection. A single point can simultaneously store a dense semantic vector (for meaning-based matching) and a sparse vector (for exact keyword matching like BM25). Sparse vectors represent high-dimensional vocabularies efficiently by storing only non-zero token indices and their weights.
+
+Qdrant exposes both a REST API on port 6333 and a high-speed gRPC API on port 6334. It also includes a built-in Web UI accessible at http://localhost:6333/dashboard where developers can inspect collections, check point counts, and run test queries visually. Using Qdrant's Query API (query_points), applications can execute multiple prefetch sub-queries in parallel and fuse their rankings directly inside the database engine before returning candidates to the backend.
