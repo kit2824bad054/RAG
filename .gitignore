@@ -17,10 +17,12 @@ fastembed_cache/
 
 # Qdrant local storage (if using bind mounts)
 qdrant_storage/
+qdrant_bin/
 
 # BEIR SciFact raw downloaded dataset (large)
 data/beir/scifact.zip
 data/beir/scifact/
+data/*.db
 
 # Node / React frontend
 frontend/node_modules/

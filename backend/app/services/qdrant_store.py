@@ -22,7 +22,7 @@ class QdrantStore:
         if self._client is None:
             self._client = QdrantClient(
                 url=settings.QDRANT_URL,
-                api_key=settings.QDRANT_API_KEY,
+                api_key=settings.QDRANT_API_KEY or None,
                 timeout=settings.QDRANT_TIMEOUT,
             )
         return self._client
@@ -166,6 +166,52 @@ class QdrantStore:
             )
         formatted.sort(key=lambda d: d["file_name"].lower())
         return formatted
+
+    def get_document_chunks(self, document_id: str) -> List[Dict[str, Any]]:
+        """Return all chunks belonging to a single document_id sorted by chunk_number."""
+        if not self.client.collection_exists(collection_name=self.collection_name):
+            return []
+
+        chunks: List[Dict[str, Any]] = []
+        offset = None
+        doc_filter = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="document_id",
+                    match=models.MatchValue(value=document_id),
+                )
+            ]
+        )
+
+        while True:
+            records, next_offset = self.client.scroll(
+                collection_name=self.collection_name,
+                scroll_filter=doc_filter,
+                limit=256,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for rec in records:
+                payload = rec.payload or {}
+                chunks.append(
+                    {
+                        "chunk_id": str(rec.id),
+                        "document_id": str(payload.get("document_id", document_id)),
+                        "file_name": str(payload.get("file_name", "")),
+                        "page": int(payload.get("page", 1)),
+                        "chunk_number": int(payload.get("chunk_number", 0)),
+                        "token_count": int(payload.get("token_count", 0)),
+                        "char_count": int(payload.get("char_count", len(payload.get("text", "")))),
+                        "text": str(payload.get("text", "")),
+                    }
+                )
+            if next_offset is None:
+                break
+            offset = next_offset
+
+        chunks.sort(key=lambda c: (c["page"], c["chunk_number"]))
+        return chunks
 
     def index_chunks(
         self,
@@ -346,8 +392,11 @@ class QdrantStore:
         file_name: str | None = None,
         document_id: str | None = None,
         page: int | None = None,
+        rrf_k: int = settings.RRF_K,
+        dense_weight: float = settings.DENSE_WEIGHT,
+        bm25_weight: float = settings.BM25_WEIGHT,
     ) -> List[Dict[str, Any]]:
-        """Run two prefetches (dense + bm25, 50 candidates each) and fuse with RRF.
+        """Run two prefetches (dense + bm25) and fuse with weighted RRF inside Qdrant.
 
         Optional metadata filters are applied inside both prefetch branches so
         each retriever gathers matching candidates before RRF fusion.
@@ -376,6 +425,7 @@ class QdrantStore:
                 limit=effective_prefetch,
             )
         ]
+        weights: List[float] = [float(dense_weight)]
 
         if sparse_query.indices:
             prefetches.append(
@@ -389,11 +439,12 @@ class QdrantStore:
                     limit=effective_prefetch,
                 )
             )
+            weights.append(float(bm25_weight))
 
         response = self.client.query_points(
             collection_name=self.collection_name,
             prefetch=prefetches,
-            query=models.FusionQuery(fusion=models.Fusion.RRF),
+            query=models.RrfQuery(rrf=models.Rrf(k=rrf_k, weights=weights)),
             limit=limit,
             with_payload=True,
         )

@@ -33,10 +33,23 @@ export function getHealth() {
   return request("/health");
 }
 
-export function searchDocuments({ query, mode = "rerank", limit = 5, filters = null }) {
+export function getStats() {
+  return request("/stats");
+}
+
+export function searchDocuments({
+  query,
+  mode = "rerank",
+  limit = 5,
+  filters = null,
+  settings = null,
+}) {
   const body = { query, mode, limit };
   if (filters && (filters.file_name || filters.document_id || filters.page)) {
     body.filters = filters;
+  }
+  if (settings) {
+    body.settings = settings;
   }
   return request("/search", {
     method: "POST",
@@ -44,10 +57,37 @@ export function searchDocuments({ query, mode = "rerank", limit = 5, filters = n
   });
 }
 
-export function compareSearch({ query, limit = 5, filters = null }) {
+export function searchTrace({
+  query,
+  limit = 5,
+  filters = null,
+  settings = null,
+}) {
   const body = { query, limit };
   if (filters && (filters.file_name || filters.document_id || filters.page)) {
     body.filters = filters;
+  }
+  if (settings) {
+    body.settings = settings;
+  }
+  return request("/search/trace", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function compareSearch({
+  query,
+  limit = 5,
+  filters = null,
+  settings = null,
+}) {
+  const body = { query, limit };
+  if (filters && (filters.file_name || filters.document_id || filters.page)) {
+    body.filters = filters;
+  }
+  if (settings) {
+    body.settings = settings;
   }
   return request("/compare", {
     method: "POST",
@@ -55,14 +95,40 @@ export function compareSearch({ query, limit = 5, filters = null }) {
   });
 }
 
+export function getSearchSettings() {
+  return request("/search/settings");
+}
+
+export function updateSearchSettings(settings) {
+  return request("/search/settings", {
+    method: "POST",
+    body: JSON.stringify(settings),
+  });
+}
+
 export function listDocuments() {
   return request("/documents");
+}
+
+export function getDocumentChunks(documentId) {
+  return request(`/documents/${encodeURIComponent(documentId)}/chunks`);
 }
 
 export function deleteDocument(documentId) {
   return request(`/documents/${encodeURIComponent(documentId)}`, {
     method: "DELETE",
   });
+}
+
+export function submitFeedback({ query, chunk_id, label }) {
+  return request("/feedback", {
+    method: "POST",
+    body: JSON.stringify({ query, chunk_id, label }),
+  });
+}
+
+export function getHistory() {
+  return request("/history");
 }
 
 export function getMetrics() {

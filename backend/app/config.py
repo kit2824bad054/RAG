@@ -31,9 +31,10 @@ class Settings(BaseSettings):
     # Filesystem paths
     DATA_DIR: Path = DATA_DIR
     SAMPLE_DOCS_DIR: Path = SAMPLE_DOCS_DIR
+    SQLITE_DB_PATH: Path = DATA_DIR / "rag_app.db"
 
     # Qdrant connection & collection configuration
-    QDRANT_URL: str = "http://localhost:6333"
+    QDRANT_URL: str = "http://127.0.0.1:6333"
     QDRANT_API_KEY: str | None = None
     QDRANT_COLLECTION_NAME: str = "hybrid_documents"
     QDRANT_TIMEOUT: int = 30
@@ -61,6 +62,9 @@ class Settings(BaseSettings):
     # Retrieval & re-ranking limits
     PREFETCH_LIMIT: int = 50
     RRF_LIMIT: int = 30
+    RRF_K: int = 60
+    DENSE_WEIGHT: float = 1.0
+    BM25_WEIGHT: float = 1.0
     DEFAULT_TOP_K: int = 5
     MAX_TOP_K: int = 20
 

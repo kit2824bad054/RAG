@@ -10,13 +10,17 @@ from app.api.routes import router
 from app.config import settings
 from app.services.embeddings import embedding_service
 from app.services.qdrant_store import qdrant_store
+from app.services.storage_db import storage_db
 
 logger = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Load all three FastEmbed models once at startup and ensure the Qdrant collection."""
+    """Initialize SQLite, load FastEmbed models once, and ensure the Qdrant collection."""
+    storage_db.init_db()
+    logger.info("SQLite storage initialized at %s.", settings.SQLITE_DB_PATH)
+
     logger.info("Loading FastEmbed dense, BM25 sparse, and cross-encoder models...")
     embedding_service.load_models()
     logger.info("All three FastEmbed models loaded into memory.")

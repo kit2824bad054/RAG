@@ -16,7 +16,6 @@ from pathlib import Path
 import sys
 import time
 from typing import Any, Dict, Iterable, List, Sequence, Tuple
-import urllib.request
 import uuid
 import zipfile
 
@@ -25,6 +24,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from qdrant_client import models
+import requests
 
 # Allow importing `app.*` from backend/ when running from the project root
 BACKEND_DIR = Path(__file__).resolve().parent / "backend"
@@ -56,7 +56,12 @@ def download_and_extract_scifact() -> Path:
 
     if not zip_path.exists():
         print(f"Downloading BEIR SciFact from {SCIFACT_URL} ...")
-        urllib.request.urlretrieve(SCIFACT_URL, zip_path)
+        with requests.get(SCIFACT_URL, stream=True, timeout=60) as resp:
+            resp.raise_for_status()
+            with zip_path.open("wb") as fh:
+                for chunk in resp.iter_content(chunk_size=1024 * 64):
+                    if chunk:
+                        fh.write(chunk)
 
     print(f"Extracting {zip_path} ...")
     with zipfile.ZipFile(zip_path, "r") as zf:
