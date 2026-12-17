@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 
 const NAV_ITEMS = [
   {
@@ -35,6 +35,17 @@ const NAV_ITEMS = [
     ),
   },
   {
+    id: "playground",
+    label: "Playground",
+    icon: (
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"
+      />
+    ),
+  },
+  {
     id: "documents",
     label: "Documents",
     icon: (
@@ -46,6 +57,17 @@ const NAV_ITEMS = [
     ),
   },
   {
+    id: "dashboard",
+    label: "Dashboard",
+    icon: (
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M4 5a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM14 5a1 1 0 011-1h4a1 1 0 011 1v3a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 16a1 1 0 011-1h4a1 1 0 011 1v3a1 1 0 01-1 1H5a1 1 0 01-1-1v-3zM14 12a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1h-4a1 1 0 01-1-1v-7z"
+      />
+    ),
+  },
+  {
     id: "evaluation",
     label: "Evaluation",
     icon: (
@@ -53,6 +75,17 @@ const NAV_ITEMS = [
         strokeLinecap="round"
         strokeLinejoin="round"
         d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
+      />
+    ),
+  },
+  {
+    id: "about",
+    label: "About",
+    icon: (
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
       />
     ),
   },
@@ -133,6 +166,7 @@ function SidebarContent({
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? "page" : undefined}
                 onClick={() => onSelectTab(item.id)}
                 className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
                   active
@@ -157,6 +191,13 @@ function SidebarContent({
       </div>
 
       <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="flex items-center justify-between px-1 text-[11px] text-slate-400 dark:text-slate-500">
+          <span>Quick Search</span>
+          <kbd className="rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+            /
+          </kbd>
+        </div>
+
         <StatusBadge health={health} healthError={healthError} />
 
         <button
@@ -201,6 +242,15 @@ export default function Sidebar({
 }) {
   const currentTitle =
     NAV_ITEMS.find((item) => item.id === activeTab)?.label || "Home";
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function onKey(e) {
+      if (e.key === "Escape") onCloseMobile();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileOpen, onCloseMobile]);
 
   function handleSelect(id) {
     onTabChange(id);

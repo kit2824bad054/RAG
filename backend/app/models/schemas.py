@@ -107,6 +107,8 @@ class SearchResultItem(BaseModel):
     rank_before: Optional[int] = None
     rank_after: Optional[int] = None
     rank_change: Optional[int] = None
+    dense_rank: Optional[int] = None
+    bm25_rank: Optional[int] = None
 
 
 class TraceRRFItem(BaseModel):
@@ -207,6 +209,7 @@ class DocumentInfo(BaseModel):
     chunk_count: int
     page_count: int
     total_tokens: int
+    uploaded_at: Optional[str] = None
 
 
 class DocumentsListResponse(BaseModel):
@@ -263,6 +266,7 @@ class FeedbackRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=1000)
     chunk_id: str = Field(..., min_length=1, max_length=200)
     label: FeedbackLabel
+    mode: Optional[str] = Field(default=None, max_length=32)
 
     @field_validator("query", "chunk_id")
     @classmethod
@@ -280,8 +284,29 @@ class FeedbackResponse(BaseModel):
     query: str
     chunk_id: str
     label: FeedbackLabel
+    mode: str
     created_at: str
     message: str
+
+
+class FeedbackModeSummary(BaseModel):
+    """Aggregated feedback metrics for a single retrieval mode."""
+
+    mode: str
+    total: int
+    up: int
+    down: int
+    up_rate: float
+
+
+class FeedbackSummary(BaseModel):
+    """Aggregated feedback summary returned alongside search history."""
+
+    total_feedback: int
+    total_up: int
+    total_down: int
+    overall_up_rate: float
+    by_mode: List[FeedbackModeSummary]
 
 
 class HistoryItem(BaseModel):
@@ -301,7 +326,9 @@ class HistoryResponse(BaseModel):
     """Response body for GET /history."""
 
     total: int
+    total_searches: int
     items: List[HistoryItem]
+    feedback_summary: FeedbackSummary
 
 
 class MetricsResponse(BaseModel):

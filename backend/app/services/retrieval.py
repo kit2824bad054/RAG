@@ -292,11 +292,21 @@ def hybrid_search_trace(
 
     # Annotate matched_terms on dense and bm25 top lists (trimmed to top_k)
     dense_top = [
-        {**item, "matched_terms": extract_matched_terms(cleaned_query, item["text"])}
+        {
+            **item,
+            "dense_rank": item["rank"],
+            "bm25_rank": bm25_rank_map.get(item["chunk_id"]),
+            "matched_terms": extract_matched_terms(cleaned_query, item["text"]),
+        }
         for item in dense_raw[:safe_top_k]
     ]
     bm25_top = [
-        {**item, "matched_terms": extract_matched_terms(cleaned_query, item["text"])}
+        {
+            **item,
+            "dense_rank": dense_rank_map.get(item["chunk_id"]),
+            "bm25_rank": item["rank"],
+            "matched_terms": extract_matched_terms(cleaned_query, item["text"]),
+        }
         for item in bm25_raw[:safe_top_k]
     ]
 

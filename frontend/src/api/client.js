@@ -120,10 +120,10 @@ export function deleteDocument(documentId) {
   });
 }
 
-export function submitFeedback({ query, chunk_id, label }) {
+export function submitFeedback({ query, chunk_id, label, mode = null }) {
   return request("/feedback", {
     method: "POST",
-    body: JSON.stringify({ query, chunk_id, label }),
+    body: JSON.stringify({ query, chunk_id, label, mode }),
   });
 }
 

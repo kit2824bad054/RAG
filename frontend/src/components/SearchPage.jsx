@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { getHistory, searchTrace, submitFeedback } from "../api/client";
 import ChunkModal from "./ChunkModal";
 import ResultCard from "./ResultCard";
@@ -60,8 +60,13 @@ function csvEscape(value) {
   return `"${str.replace(/"/g, '""')}"`;
 }
 
-export default function SearchPage({ documents = [], exampleRequest = null }) {
+export default function SearchPage({
+  documents = [],
+  exampleRequest = null,
+  focusNonce = 0,
+}) {
   const toast = useToast();
+  const searchInputRef = useRef(null);
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState("rerank");
   const [limit, setLimit] = useState(5);
@@ -90,6 +95,21 @@ export default function SearchPage({ documents = [], exampleRequest = null }) {
   useEffect(() => {
     loadHistory();
   }, [loadHistory]);
+
+  useEffect(() => {
+    if (focusNonce > 0) {
+      searchInputRef.current?.focus();
+    }
+  }, [focusNonce]);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    function onKey(e) {
+      if (e.key === "Escape") setHistoryOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [historyOpen]);
 
   const runTraceSearch = useCallback(
     async (targetQuery, targetLimit, targetFile, targetPage) => {
@@ -161,7 +181,7 @@ export default function SearchPage({ documents = [], exampleRequest = null }) {
     const activeQuery = traceData?.query || query.trim();
     if (!activeQuery) return;
     try {
-      await submitFeedback({ query: activeQuery, chunk_id: chunkId, label });
+      await submitFeedback({ query: activeQuery, chunk_id: chunkId, label, mode });
       setFeedbackMap((prev) => ({ ...prev, [chunkId]: label }));
       toast.success(
         label === "up"
@@ -253,11 +273,16 @@ export default function SearchPage({ documents = [], exampleRequest = null }) {
           {/* Search Input + History Dropdown */}
           <div className="relative flex flex-col gap-3 sm:flex-row">
             <div className="relative flex-1">
+              <label htmlFor="search-query-input" className="sr-only">
+                Search query
+              </label>
               <input
+                id="search-query-input"
+                ref={searchInputRef}
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ask a question or search an exact code (e.g., ERR_CONNECTION_REFUSED)..."
+                placeholder="Ask a question or search an exact code (press / to focus)..."
                 className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 pr-28 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-indigo-900"
               />
               <button
@@ -366,10 +391,11 @@ export default function SearchPage({ documents = [], exampleRequest = null }) {
 
             <div className="grid grid-cols-3 gap-2.5 lg:col-span-5">
               <div>
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                <label htmlFor="search-file-filter" className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   File Filter
                 </label>
                 <select
+                  id="search-file-filter"
                   value={fileFilter}
                   onChange={(e) => setFileFilter(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
@@ -384,10 +410,11 @@ export default function SearchPage({ documents = [], exampleRequest = null }) {
               </div>
 
               <div>
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                <label htmlFor="search-page-filter" className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Page
                 </label>
                 <input
+                  id="search-page-filter"
                   type="number"
                   min="1"
                   value={pageFilter}
@@ -398,10 +425,11 @@ export default function SearchPage({ documents = [], exampleRequest = null }) {
               </div>
 
               <div>
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                <label htmlFor="search-top-k" className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Top K
                 </label>
                 <select
+                  id="search-top-k"
                   value={limit}
                   onChange={(e) => setLimit(Number(e.target.value))}
                   className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
@@ -430,6 +458,24 @@ export default function SearchPage({ documents = [], exampleRequest = null }) {
           <SkeletonCard />
           <SkeletonCard />
         </div>
+      )}
+
+      {!loading && !traceData && !error && (
+        <Card className="border-dashed p-8 text-center">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+            Ready to Search & Trace
+          </h3>
+          <p className="mx-auto mt-1.5 max-w-lg text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            Enter a question or click one of the example chips above to inspect Dense, BM25,
+            RRF Fusion, and Cross-Encoder stages side by side.{" "}
+            {documents.length === 0 && (
+              <span>
+                You currently have <strong>0</strong> indexed documents — upload files in{" "}
+                <strong>Documents</strong> first.
+              </span>
+            )}
+          </p>
+        </Card>
       )}
 
       {!loading && traceData && (

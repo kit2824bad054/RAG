@@ -1,11 +1,15 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { getHealth, getStats, listDocuments } from "./api/client";
+import AboutPage from "./components/AboutPage";
 import ComparePage from "./components/ComparePage";
+import DashboardPage from "./components/DashboardPage";
 import DocumentsPage from "./components/DocumentsPage";
 import EvaluationPage from "./components/EvaluationPage";
 import HomePage from "./components/HomePage";
+import PlaygroundPage from "./components/PlaygroundPage";
 import SearchPage from "./components/SearchPage";
 import Sidebar from "./components/Sidebar";
+import ErrorBoundary from "./components/ui/ErrorBoundary";
 import { ToastProvider } from "./components/ui/ToastProvider";
 
 function AppShell() {
@@ -29,6 +33,7 @@ function AppShell() {
   const [docsLoading, setDocsLoading] = useState(false);
   const [docsError, setDocsError] = useState("");
   const [exampleRequest, setExampleRequest] = useState(null);
+  const [searchFocusNonce, setSearchFocusNonce] = useState(0);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -43,6 +48,32 @@ function AppShell() {
       // ignore storage failures
     }
   }, [darkMode]);
+
+  // Global "/" shortcut to jump to Search and focus the query input
+  useEffect(() => {
+    function handleGlobalKeyDown(event) {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+      const target = event.target;
+      const tagName = target?.tagName?.toUpperCase();
+      if (
+        tagName === "INPUT" ||
+        tagName === "TEXTAREA" ||
+        tagName === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setActiveTab("search");
+      setMobileMenuOpen(false);
+      setSearchFocusNonce((prev) => prev + 1);
+    }
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, []);
 
   const refreshSystemState = useCallback(async () => {
     setDocsLoading(true);
@@ -95,30 +126,36 @@ function AppShell() {
 
       <div className="lg:pl-64">
         <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-          {activeTab === "home" && (
-            <HomePage
-              stats={stats}
-              onTryExample={handleTryExample}
-              onNavigate={setActiveTab}
-            />
-          )}
-          {activeTab === "search" && (
-            <SearchPage
-              documents={documentsData.documents}
-              exampleRequest={exampleRequest}
-            />
-          )}
-          {activeTab === "compare" && <ComparePage />}
-          {activeTab === "documents" && (
-            <DocumentsPage
-              documents={documentsData.documents}
-              totalChunks={documentsData.total_chunks}
-              loading={docsLoading}
-              error={docsError}
-              onRefresh={refreshSystemState}
-            />
-          )}
-          {activeTab === "evaluation" && <EvaluationPage />}
+          <ErrorBoundary key={activeTab} onReset={() => setActiveTab("home")}>
+            {activeTab === "home" && (
+              <HomePage
+                stats={stats}
+                onTryExample={handleTryExample}
+                onNavigate={setActiveTab}
+              />
+            )}
+            {activeTab === "search" && (
+              <SearchPage
+                documents={documentsData.documents}
+                exampleRequest={exampleRequest}
+                focusNonce={searchFocusNonce}
+              />
+            )}
+            {activeTab === "compare" && <ComparePage />}
+            {activeTab === "playground" && <PlaygroundPage />}
+            {activeTab === "documents" && (
+              <DocumentsPage
+                documents={documentsData.documents}
+                totalChunks={documentsData.total_chunks}
+                loading={docsLoading}
+                error={docsError}
+                onRefresh={refreshSystemState}
+              />
+            )}
+            {activeTab === "dashboard" && <DashboardPage />}
+            {activeTab === "evaluation" && <EvaluationPage />}
+            {activeTab === "about" && <AboutPage />}
+          </ErrorBoundary>
         </main>
       </div>
     </div>

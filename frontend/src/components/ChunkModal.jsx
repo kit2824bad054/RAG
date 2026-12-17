@@ -76,7 +76,12 @@ export default function ChunkModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="chunk-modal-title"
+    >
       <div
         className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
         onClick={onClose}
@@ -86,7 +91,10 @@ export default function ChunkModal({
         {/* Modal Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
           <div className="min-w-0">
-            <h3 className="truncate text-base font-bold text-slate-900 dark:text-white">
+            <h3
+              id="chunk-modal-title"
+              className="truncate text-base font-bold text-slate-900 dark:text-white"
+            >
               {item.file_name}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">

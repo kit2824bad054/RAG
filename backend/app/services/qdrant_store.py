@@ -1,5 +1,6 @@
 """Qdrant vector store: collection management, batch indexing, dense/BM25 search, and RRF hybrid search."""
 
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from qdrant_client import QdrantClient, models
@@ -143,11 +144,14 @@ class QdrantStore:
                         "chunk_count": 0,
                         "pages": set(),
                         "total_tokens": 0,
+                        "uploaded_at": payload.get("uploaded_at"),
                     },
                 )
                 entry["chunk_count"] += 1
                 entry["pages"].add(int(payload.get("page", 1)))
                 entry["total_tokens"] += int(payload.get("token_count", 0))
+                if not entry["uploaded_at"] and payload.get("uploaded_at"):
+                    entry["uploaded_at"] = payload.get("uploaded_at")
 
             if next_offset is None:
                 break
@@ -162,6 +166,7 @@ class QdrantStore:
                     "chunk_count": entry["chunk_count"],
                     "page_count": len(entry["pages"]),
                     "total_tokens": entry["total_tokens"],
+                    "uploaded_at": entry["uploaded_at"],
                 }
             )
         formatted.sort(key=lambda d: d["file_name"].lower())
@@ -232,6 +237,7 @@ class QdrantStore:
         for doc_id in unique_doc_ids:
             self.delete_document(doc_id)
 
+        uploaded_at = datetime.now(timezone.utc).isoformat()
         total_indexed = 0
         for start in range(0, len(chunks), batch_size):
             batch = chunks[start : start + batch_size]
@@ -250,7 +256,7 @@ class QdrantStore:
                             values=sparse_vec.values,
                         ),
                     },
-                    payload=chunk.to_payload(),
+                    payload={**chunk.to_payload(), "uploaded_at": uploaded_at},
                 )
                 for chunk, dense_vec, sparse_vec in zip(batch, dense_vectors, sparse_vectors)
             ]

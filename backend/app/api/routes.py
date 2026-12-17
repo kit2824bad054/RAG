@@ -18,6 +18,7 @@ from app.models.schemas import (
     DocumentsListResponse,
     FeedbackRequest,
     FeedbackResponse,
+    FeedbackSummary,
     HealthResponse,
     HistoryItem,
     HistoryResponse,
@@ -126,6 +127,8 @@ def _to_result_items(
                     score=row["score"],
                     matched_terms=matched_terms,
                     rrf_score=row["score"] if mode == "hybrid" else None,
+                    dense_rank=row.get("dense_rank"),
+                    bm25_rank=row.get("bm25_rank"),
                 )
             )
     return items
@@ -587,6 +590,7 @@ def submit_feedback(payload: FeedbackRequest) -> FeedbackResponse:
             query=payload.query,
             chunk_id=payload.chunk_id,
             label=payload.label,
+            mode=payload.mode,
         )
     except Exception as exc:
         raise HTTPException(
@@ -602,9 +606,11 @@ def submit_feedback(payload: FeedbackRequest) -> FeedbackResponse:
 
 @router.get("/history", response_model=HistoryResponse, tags=["Feedback & History"])
 def get_search_history() -> HistoryResponse:
-    """Return the last 50 search queries from SQLite."""
+    """Return the last 50 search queries and feedback summary from SQLite."""
     try:
         rows = storage_db.get_history(limit=50)
+        total_searches = storage_db.get_total_searches()
+        fb_summary = storage_db.get_feedback_summary()
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -612,7 +618,12 @@ def get_search_history() -> HistoryResponse:
         ) from exc
 
     items = [HistoryItem(**row) for row in rows]
-    return HistoryResponse(total=len(items), items=items)
+    return HistoryResponse(
+        total=len(items),
+        total_searches=total_searches,
+        items=items,
+        feedback_summary=FeedbackSummary(**fb_summary),
+    )
 
 
 @router.get("/metrics", response_model=MetricsResponse, tags=["Evaluation"])
