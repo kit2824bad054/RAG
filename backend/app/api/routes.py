@@ -37,7 +37,7 @@ from app.models.schemas import (
     TraceRRFItem,
     UploadResponse,
 )
-from app.services.chunker import chunk_bytes
+from app.services.chunker import chunk_bytes, load_and_chunk_directory
 from app.services.embeddings import embedding_service
 from app.services.qdrant_store import qdrant_store
 from app.services.retrieval import (
@@ -345,6 +345,40 @@ async def upload_document(file: UploadFile = File(...)) -> UploadResponse:
         total_tokens=total_tokens,
         message=f"Indexed '{first.file_name}' ({indexed_count} chunks) successfully.",
     )
+
+
+@router.post("/samples/load", tags=["Ingestion"])
+def load_sample_documents() -> Dict[str, object]:
+    """Load and index the bundled sample documents from data/sample_docs/."""
+    try:
+        chunks = load_and_chunk_directory(settings.SAMPLE_DOCS_DIR)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Could not read sample documents: {exc}",
+        ) from exc
+
+    if not chunks:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No sample documents found.",
+        )
+
+    try:
+        indexed_count = qdrant_store.index_chunks(chunks)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Could not store sample documents: {exc}",
+        ) from exc
+
+    file_names = sorted({chunk.file_name for chunk in chunks})
+    return {
+        "documents_loaded": len(file_names),
+        "sections_indexed": indexed_count,
+        "file_names": file_names,
+        "message": f"Loaded {len(file_names)} sample files ({indexed_count} sections).",
+    }
 
 
 @router.post("/search", response_model=SearchResponse, tags=["Retrieval"])

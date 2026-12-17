@@ -1,35 +1,37 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { getHealth, getStats, listDocuments } from "./api/client";
+import { getHealth, listDocuments, loadSampleDocuments } from "./api/client";
 import AboutPage from "./components/AboutPage";
-import ComparePage from "./components/ComparePage";
-import DashboardPage from "./components/DashboardPage";
 import DocumentsPage from "./components/DocumentsPage";
 import EvaluationPage from "./components/EvaluationPage";
+import GuidedTour, { TOUR_STORAGE_KEY } from "./components/GuidedTour";
 import HomePage from "./components/HomePage";
-import PlaygroundPage from "./components/PlaygroundPage";
 import SearchPage from "./components/SearchPage";
-import Sidebar from "./components/Sidebar";
+import TopNavbar from "./components/TopNavbar";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
-import { ToastProvider } from "./components/ui/ToastProvider";
+import { ToastProvider, useToast } from "./components/ui/ToastProvider";
 
 function AppShell() {
+  const toast = useToast();
   const [activeTab, setActiveTab] = useState("home");
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(() => {
     try {
-      return localStorage.getItem("hybrid_rag_theme") === "dark";
+      return localStorage.getItem("docfinder_theme") === "dark";
+    } catch {
+      return false;
+    }
+  });
+
+  const [tourOpen, setTourOpen] = useState(() => {
+    try {
+      return localStorage.getItem(TOUR_STORAGE_KEY) !== "true";
     } catch {
       return false;
     }
   });
 
   const [health, setHealth] = useState(null);
-  const [healthError, setHealthError] = useState("");
-  const [stats, setStats] = useState(null);
-  const [documentsData, setDocumentsData] = useState({
-    documents: [],
-    total_chunks: 0,
-  });
+  const [healthError, setHealthError] = useState(false);
+  const [documents, setDocuments] = useState([]);
   const [docsLoading, setDocsLoading] = useState(false);
   const [docsError, setDocsError] = useState("");
   const [exampleRequest, setExampleRequest] = useState(null);
@@ -43,13 +45,12 @@ function AppShell() {
       root.classList.remove("dark");
     }
     try {
-      localStorage.setItem("hybrid_rag_theme", darkMode ? "dark" : "light");
+      localStorage.setItem("docfinder_theme", darkMode ? "dark" : "light");
     } catch {
       // ignore storage failures
     }
   }, [darkMode]);
 
-  // Global "/" shortcut to jump to Search and focus the query input
   useEffect(() => {
     function handleGlobalKeyDown(event) {
       if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) {
@@ -67,7 +68,6 @@ function AppShell() {
       }
       event.preventDefault();
       setActiveTab("search");
-      setMobileMenuOpen(false);
       setSearchFocusNonce((prev) => prev + 1);
     }
 
@@ -75,89 +75,98 @@ function AppShell() {
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, []);
 
-  const refreshSystemState = useCallback(async () => {
+  const refreshDocuments = useCallback(async () => {
     setDocsLoading(true);
     setDocsError("");
-    setHealthError("");
+    setHealthError(false);
 
     try {
-      const [healthRes, docsRes, statsRes] = await Promise.all([
+      const [healthRes, docsRes] = await Promise.all([
         getHealth(),
         listDocuments(),
-        getStats(),
       ]);
       setHealth(healthRes);
-      setStats(statsRes);
-      setDocumentsData({
-        documents: docsRes.documents || [],
-        total_chunks: docsRes.total_chunks || 0,
-      });
+      setDocuments(docsRes.documents || []);
     } catch (err) {
-      const msg = err.message || "Could not reach backend API.";
-      setHealthError(msg);
-      setDocsError(msg);
+      setHealthError(true);
+      setDocsError(err.message || "Could not connect to the search service.");
     } finally {
       setDocsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    refreshSystemState();
-  }, [refreshSystemState]);
+    refreshDocuments();
+  }, [refreshDocuments]);
 
-  function handleTryExample(query, mode = "rerank") {
-    setExampleRequest({ query, mode, nonce: Date.now() });
-    setActiveTab("search");
+  function handleCloseTour() {
+    setTourOpen(false);
+    try {
+      localStorage.setItem(TOUR_STORAGE_KEY, "true");
+    } catch {
+      // ignore storage failures
+    }
+  }
+
+  function handleStartTour() {
+    setActiveTab("home");
+    setTourOpen(true);
+  }
+
+  async function handleTrySample(question, mode = "rerank") {
+    try {
+      const res = await loadSampleDocuments();
+      toast.success(res.message || "Sample documents loaded!");
+      await refreshDocuments();
+      setExampleRequest({ query: question, mode, nonce: Date.now() });
+      setActiveTab("search");
+    } catch (err) {
+      toast.error(err.message || "Could not load sample documents.");
+    }
   }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <Sidebar
+      <TopNavbar
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        mobileOpen={mobileMenuOpen}
-        onOpenMobile={() => setMobileMenuOpen(true)}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-        health={health}
-        healthError={healthError}
+        isReady={health?.status === "ok"}
+        isOffline={healthError}
         darkMode={darkMode}
         onToggleDark={() => setDarkMode((prev) => !prev)}
+        onStartTour={handleStartTour}
       />
 
-      <div className="lg:pl-64">
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-          <ErrorBoundary key={activeTab} onReset={() => setActiveTab("home")}>
-            {activeTab === "home" && (
-              <HomePage
-                stats={stats}
-                onTryExample={handleTryExample}
-                onNavigate={setActiveTab}
-              />
-            )}
-            {activeTab === "search" && (
-              <SearchPage
-                documents={documentsData.documents}
-                exampleRequest={exampleRequest}
-                focusNonce={searchFocusNonce}
-              />
-            )}
-            {activeTab === "compare" && <ComparePage />}
-            {activeTab === "playground" && <PlaygroundPage />}
-            {activeTab === "documents" && (
-              <DocumentsPage
-                documents={documentsData.documents}
-                totalChunks={documentsData.total_chunks}
-                loading={docsLoading}
-                error={docsError}
-                onRefresh={refreshSystemState}
-              />
-            )}
-            {activeTab === "dashboard" && <DashboardPage />}
-            {activeTab === "evaluation" && <EvaluationPage />}
-            {activeTab === "about" && <AboutPage />}
-          </ErrorBoundary>
-        </main>
-      </div>
+      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
+        <ErrorBoundary key={activeTab} onReset={() => setActiveTab("home")}>
+          {activeTab === "home" && (
+            <HomePage onTrySample={handleTrySample} onNavigate={setActiveTab} />
+          )}
+          {activeTab === "search" && (
+            <SearchPage
+              documents={documents}
+              exampleRequest={exampleRequest}
+              focusNonce={searchFocusNonce}
+            />
+          )}
+          {activeTab === "documents" && (
+            <DocumentsPage
+              documents={documents}
+              loading={docsLoading}
+              error={docsError}
+              onRefresh={refreshDocuments}
+            />
+          )}
+          {activeTab === "evaluation" && <EvaluationPage />}
+          {activeTab === "about" && <AboutPage onStartTour={handleStartTour} />}
+        </ErrorBoundary>
+      </main>
+
+      <GuidedTour
+        open={tourOpen}
+        onClose={handleCloseTour}
+        onNavigateTab={setActiveTab}
+      />
     </div>
   );
 }

@@ -135,6 +135,12 @@ export function getMetrics() {
   return request("/metrics");
 }
 
+export function loadSampleDocuments() {
+  return request("/samples/load", {
+    method: "POST",
+  });
+}
+
 export function uploadDocument(file, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
